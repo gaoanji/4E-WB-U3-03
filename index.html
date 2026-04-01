@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>互动练习：词语替换</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Pinyin-pro for dynamic pinyin generation -->
+    <script src="https://unpkg.com/pinyin-pro"></script>
+    <!-- Font Awesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body { font-family: 'Comic Sans MS', 'Ma Shan Zheng', 'Microsoft YaHei', sans-serif; background-color: #f0fdf4; }
+        .input-box { border-bottom: 3px dashed #3b82f6; outline: none; background: transparent; text-align: center; }
+        .input-box:focus { border-bottom-color: #f59e0b; background: #fffbeb; }
+        .modal-enter { animation: bounceIn 0.5s; }
+        @keyframes bounceIn {
+            0% { transform: scale(0.5); opacity: 0; }
+            50% { transform: scale(1.05); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        ruby { ruby-align: center; }
+        rt { font-size: 0.6em; color: #6b7280; user-select: none; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+        const { pinyin } = pinyinPro;
+
+        // --- Data Definitions ---
+        const correctAnswers = {
+            1: { word: "砍伐", pinyin: "kǎn fá", en: "to cut down / fell", ex: "大量砍伐树木会破坏生态。", original: "砍下" },
+            2: { word: "茂密", pinyin: "mào mì", en: "dense / thick", ex: "这片茂密的森林里住着很多小动物。", original: "秘密" },
+            3: { word: "栖息", pinyin: "qī xī", en: "to perch / dwell", ex: "鸟儿在树上栖息。", original: "休息" },
+            4: { word: "平衡", pinyin: "píng héng", en: "balance", ex: "我们需要保持生态平衡。", original: "平均" },
+            5: { word: "恶劣", pinyin: "è liè", en: "harsh / severe", ex: "在恶劣的天气下，我们尽量不出门。", original: "顽劣" },
+            6: { word: "保育", pinyin: "bǎo yù", en: "conservation", ex: "野生动物的保育工作非常重要。", original: "教育" }
+        };
+
+        const commonTypos = {
+            "砍发": { pinyin: "kǎn fā", en: "cut hair (Wrong character)", wrongChar: "发", correctChar: "伐" },
+            "恶略": { pinyin: "è lüè", en: "evil strategy (Wrong character)", wrongChar: "略", correctChar: "劣" },
+            "平横": { pinyin: "píng héng", en: "flat horizontal (Wrong character)", wrongChar: "横", correctChar: "衡" },
+            "息栖": { pinyin: "xī qī", en: "reversed characters", wrongChar: "息栖", correctChar: "栖息" },
+            "保肓": { pinyin: "bǎo huāng", en: "protect blind (Wrong character)", wrongChar: "肓", correctChar: "育" }
+        };
+
+        const paragraphs = [
+            {
+                id: "p1",
+                textNodes: [
+                    { type: 'text', val: "人类社会的发展给自然环境带来了一定程度的破坏。为了有更大的发展空间,人们大肆" },
+                    { type: 'input', id: 1 },
+                    { type: 'text', val: "树木,导致森林面积锐减。在缺乏整体规划的情况下,许多" },
+                    { type: 'input', id: 2 },
+                    { type: 'text', val: "的森林变为农地,很多动物也因此失去了赖以生存的" },
+                    { type: 'input', id: 3 },
+                    { type: 'text', val: "地。此外,各种各样的工厂产生大量的废气和垃圾,污染了空气、水源和土地,破坏了整个生态系统的" },
+                    { type: 'input', id: 4 },
+                    { type: 'text', val: ",也使我们的居住环境变得日益" },
+                    { type: 'input', id: 5 },
+                    { type: 'text', val: "。" }
+                ],
+                en: "The development of human society has brought a certain degree of destruction to the natural environment. In order to have more space for development, people recklessly cut down trees, leading to a sharp decrease in forest area. In the absence of overall planning, many dense forests have turned into farmland, and many animals have thus lost their habitats they rely on for survival. In addition, various factories produce large amounts of exhaust gas and garbage, polluting the air, water, and land, destroying the balance of the entire ecosystem, and making our living environment increasingly harsh."
+            },
+            {
+                id: "p2",
+                textNodes: [
+                    { type: 'text', val: "我们必须认识到环境保护的重要,采取各种有效的措施来保护大自然,并做好生态环境的" },
+                    { type: 'input', id: 6 },
+                    { type: 'text', val: "工作。只有这样,我们才能保证人类与自然的和谐共生。" }
+                ],
+                en: "We must recognize the importance of environmental protection, take various effective measures to protect nature, and do a good job in ecological conservation. Only in this way can we ensure the harmonious coexistence of humanity and nature."
+            }
+        ];
+
+        // --- Utility Components ---
+        const Modal = ({ isOpen, onClose, title, children, type }) => {
+            if (!isOpen) return null;
+            const bgClass = type === 'success' ? 'bg-green-100 border-green-400' : 
+                            type === 'error' ? 'bg-red-100 border-red-400' : 'bg-white border-blue-400';
+            const textClass = type === 'success' ? 'text-green-700' : 
+                              type === 'error' ? 'text-red-700' : 'text-blue-700';
+                              
+            return (
+                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                    <div className={`modal-enter w-11/12 max-w-md p-6 rounded-2xl border-4 shadow-2xl relative ${bgClass}`}>
+                        <button onClick={onClose} className="absolute top-2 right-4 text-2xl font-bold text-gray-500 hover:text-gray-800">&times;</button>
+                        <h2 className={`text-2xl font-bold mb-4 text-center ${textClass}`}>
+                            {type === 'success' && <i className="fa-solid fa-star text-yellow-400 mr-2"></i>}
+                            {type === 'error' && <i className="fa-solid fa-circle-exclamation mr-2"></i>}
+                            {title}
+                        </h2>
+                        <div className="text-lg text-gray-800">
+                            {children}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const App = () => {
+            const [inputs, setInputs] = useState({ 1: '', 2: '', 3: '', 4: '', 5: '', 6: '' });
+            const [status, setStatus] = useState({ 1: 'idle', 2: 'idle', 3: 'idle', 4: 'idle', 5: 'idle', 6: 'idle' });
+            const [showPinyin, setShowPinyin] = useState(false);
+            const [showTranslate, setShowTranslate] = useState(false);
+            const [showHintModal, setShowHintModal] = useState(false);
+            const [modalConfig, setModalConfig] = useState({ isOpen: false, type: '', title: '', content: null });
+            
+            const [startTime, setStartTime] = useState(null);
+            const [score, setScore] = useState(0);
+            const [historyLog, setHistoryLog] = useState([]);
+            const [isCompleted, setIsCompleted] = useState(false);
+
+            useEffect(() => {
+                setStartTime(Date.now());
+            }, []);
+
+            // Check if all correct
+            useEffect(() => {
+                if (Object.values(status).every(s => s === 'correct') && Object.values(status).length === 6 && !isCompleted) {
+                    handleComplete();
+                }
+            }, [status]);
+
+            const handleInputChange = (id, value) => {
+                if (status[id] === 'correct') return; // locked if correct
+                setInputs(prev => ({ ...prev, [id]: value }));
+            };
+
+            const checkAnswer = (id) => {
+                const userVal = inputs[id].trim();
+                const correct = correctAnswers[id];
+                const timeTaken = Math.floor((Date.now() - startTime) / 1000);
+
+                if (!userVal) return;
+
+                if (userVal === correct.word) {
+                    // Correct!
+                    setStatus(prev => ({ ...prev, [id]: 'correct' }));
+                    setScore(prev => prev + 1);
+                    setHistoryLog(prev => [...prev, { id, answer: userVal, isCorrect: true, time: timeTaken }]);
+                    setModalConfig({
+                        isOpen: true,
+                        type: 'success',
+                        title: '答对了，你真棒！',
+                        content: <p className="text-center text-xl">({userVal}) 完全正确！加1分！🏆</p>
+                    });
+                } else {
+                    // Incorrect logic
+                    setStatus(prev => ({ ...prev, [id]: 'incorrect' }));
+                    setHistoryLog(prev => [...prev, { id, answer: userVal, isCorrect: false, time: timeTaken }]);
+                    
+                    const userPinyin = pinyin(userVal, { toneType: 'num' });
+                    
+                    // Rule check: one character must be the same
+                    const hasSameChar = userVal.split('').some(char => correct.original.includes(char));
+                    let ruleMsg = "";
+                    if (!hasSameChar) {
+                        ruleMsg = <p className="text-red-500 font-bold mt-2">提示：填写的词语必须和原词「{correct.original}」有至少一个字相同哦！</p>;
+                    }
+
+                    // Typo check
+                    let typoMsg = null;
+                    if (commonTypos[userVal]) {
+                        const typo = commonTypos[userVal];
+                        typoMsg = <p className="mt-2 text-blue-700 bg-blue-50 p-2 rounded">
+                            发现错别字啦！你写了「<span className="text-red-500 font-bold">{typo.wrongChar}</span>」，正确的字应该是「<span className="text-green-600 font-bold">{typo.correctChar}</span>」哦！
+                        </p>;
+                    }
+
+                    setModalConfig({
+                        isOpen: true,
+                        type: 'error',
+                        title: '不对哦，再试一次！',
+                        content: (
+                            <div className="flex flex-col gap-2">
+                                <p>你输入的答案是：<strong>{userVal}</strong></p>
+                                <p className="text-sm text-gray-500">拼音：{userPinyin}</p>
+                                <p className="text-sm text-gray-500">（请注意词语的意思是否符合上下文。）</p>
+                                {ruleMsg}
+                                {typoMsg}
+                                <button 
+                                    className="mt-4 bg-yellow-400 hover:bg-yellow-500 text-white font-bold py-2 px-4 rounded-full shadow-lg transition-transform transform hover:scale-105"
+                                    onClick={() => setModalConfig({ ...modalConfig, isOpen: false })}
+                                >
+                                    继续尝试
+                                </button>
+                            </div>
+                        )
+                    });
+                }
+            };
+
+            const readParagraph = (pData) => {
+                let textToRead = pData.textNodes.map(node => {
+                    if (node.type === 'text') return node.val;
+                    if (node.type === 'input') {
+                        return status[node.id] === 'correct' ? correctAnswers[node.id].word : " 空格 ";
+                    }
+                    return "";
+                }).join("");
+
+                const utterance = new SpeechSynthesisUtterance(textToRead);
+                utterance.lang = 'zh-CN';
+                utterance.rate = 0.9;
+                window.speechSynthesis.speak(utterance);
+            };
+
+            const getShuffledHints = () => {
+                const list = Object.values(correctAnswers);
+                return list.sort(() => Math.random() - 0.5);
+            };
+
+            const handleComplete = () => {
+                setIsCompleted(true);
+                const totalTime = Math.floor((Date.now() - startTime) / 1000);
+                const minutes = Math.floor(totalTime / 60);
+                const seconds = totalTime % 60;
+                
+                setModalConfig({
+                    isOpen: true,
+                    type: 'success',
+                    title: '🎉 恭喜完成全部练习！ 🎉',
+                    content: (
+                        <div className="text-center flex flex-col gap-4">
+                            <p className="text-3xl font-bold text-orange-500">总分: {score} / 6</p>
+                            <p className="text-lg">用时: {minutes}分 {seconds}秒</p>
+                            <p className="text-green-600 font-bold">你真是太棒了！所有的环境词汇都掌握了！🌍</p>
+                            <button 
+                                onClick={() => downloadCSV(totalTime)}
+                                className="mt-2 bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-4 rounded-lg flex items-center justify-center gap-2"
+                            >
+                                <i className="fa-solid fa-file-excel"></i> 下载学习报告
+                            </button>
+                        </div>
+                    )
+                });
+            };
+
+            const downloadCSV = (totalTimeSeconds) => {
+                let csvContent = "data:text/csv;charset=utf-8,\uFEFF";
+                csvContent += "题目,正确答案,你的回答,结果,用时(秒)\n";
+                
+                historyLog.forEach(log => {
+                    csvContent += `${log.id},${correctAnswers[log.id].word},${log.answer},${log.isCorrect ? '正确' : '错误'},${log.time}\n`;
+                });
+                
+                csvContent += `\n总分,${score}/6\n`;
+                csvContent += `总用时,${totalTimeSeconds}秒\n`;
+
+                const encodedUri = encodeURI(csvContent);
+                const link = document.createElement("a");
+                link.setAttribute("href", encodedUri);
+                link.setAttribute("download", "词语替换_学习报告.csv");
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            };
+
+            // Helper to render text with optional Pinyin
+            const renderText = (text) => {
+                if (!showPinyin) return <span>{text}</span>;
+                const charArray = text.split('');
+                return charArray.map((char, i) => {
+                    // Only apply ruby to chinese characters
+                    if (/[\u4e00-\u9fa5]/.test(char)) {
+                        return (
+                            <ruby key={i} className="mx-[1px]">
+                                {char}
+                                <rt>{pinyin(char, { type: 'string' })}</rt>
+                            </ruby>
+                        );
+                    }
+                    return <span key={i}>{char}</span>;
+                });
+            };
+
+            return (
+                <div className="min-h-screen pb-20">
+                    {/* Header Controls */}
+                    <div className="bg-white shadow-md p-4 sticky top-0 z-40 flex flex-wrap items-center justify-between gap-4 border-b-4 border-blue-400">
+                        <div className="flex items-center gap-2">
+                            <i className="fa-solid fa-book-open text-blue-500 text-2xl"></i>
+                            <h1 className="text-2xl font-bold text-gray-800">作业三：词语替换</h1>
+                        </div>
+                        <div className="flex gap-2">
+                            <button 
+                                onClick={() => setShowPinyin(!showPinyin)}
+                                className={`px-4 py-2 rounded-full font-bold shadow transition-colors flex items-center gap-1 ${showPinyin ? 'bg-pink-500 text-white' : 'bg-pink-100 text-pink-700 hover:bg-pink-200'}`}
+                            >
+                                <i className="fa-solid fa-language"></i> Pinyin拼音
+                            </button>
+                            <button 
+                                onClick={() => setShowTranslate(!showTranslate)}
+                                className={`px-4 py-2 rounded-full font-bold shadow transition-colors flex items-center gap-1 ${showTranslate ? 'bg-indigo-500 text-white' : 'bg-indigo-100 text-indigo-700 hover:bg-indigo-200'}`}
+                            >
+                                <i className="fa-solid fa-earth-americas"></i> Translate翻译
+                            </button>
+                            <button 
+                                onClick={() => setShowHintModal(true)}
+                                className="px-4 py-2 rounded-full font-bold shadow bg-yellow-400 text-yellow-900 hover:bg-yellow-500 transition-colors flex items-center gap-1"
+                            >
+                                <i className="fa-solid fa-lightbulb"></i> Hint提示
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Main Content */}
+                    <div className="max-w-4xl mx-auto mt-8 p-6 bg-white rounded-3xl shadow-xl border-4 border-dashed border-green-300">
+                        
+                        {/* Instruction */}
+                        <div className="bg-blue-50 p-4 rounded-xl mb-6 border-l-8 border-blue-400">
+                            <h2 className="text-lg font-bold text-blue-800 mb-2 flex items-center gap-2">
+                                <i className="fa-solid fa-circle-info"></i> 题目要求：
+                            </h2>
+                            <p className="text-gray-700 leading-relaxed text-lg">
+                                {renderText("根据短文的内容和上下文的意思, 替换画线词语的其中一个字, 并把正确的词语写在格子里。")}
+                            </p>
+                            <p className="text-red-500 font-bold mt-2 text-sm bg-red-50 inline-block p-1 rounded">
+                                <i className="fa-solid fa-triangle-exclamation"></i> 秘籍：被替换的新词语与原词必须有一个字是相同的！意思相近，但更适合放在句子里哦！
+                            </p>
+                        </div>
+
+                        {/* Paragraphs */}
+                        <div className="space-y-10 text-xl leading-loose text-gray-800">
+                            {paragraphs.map((para) => (
+                                <div key={para.id} className="relative group p-4 rounded-2xl hover:bg-gray-50 transition-colors">
+                                    <div className="mb-4 text-justify">
+                                        {para.textNodes.map((node, idx) => {
+                                            if (node.type === 'text') {
+                                                return <span key={idx}>{renderText(node.val)}</span>;
+                                            }
+                                            if (node.type === 'input') {
+                                                const isCorrect = status[node.id] === 'correct';
+                                                const originalWord = correctAnswers[node.id].original;
+                                                return (
+                                                    <span key={idx} className="inline-flex items-center flex-col relative mx-2 align-middle">
+                                                        <span className="text-xs text-red-400 font-bold mb-[-10px] bg-red-50 px-1 rounded block text-center">
+                                                            {node.id}. {originalWord}
+                                                        </span>
+                                                        <div className="flex items-center">
+                                                            <input 
+                                                                type="text" 
+                                                                maxLength="2"
+                                                                className={`input-box w-20 text-center font-bold text-2xl py-1 ${isCorrect ? 'text-green-600 border-green-500 bg-green-50' : 'text-blue-600'}`}
+                                                                value={inputs[node.id]}
+                                                                onChange={(e) => handleInputChange(node.id, e.target.value)}
+                                                                onKeyPress={(e) => e.key === 'Enter' && checkAnswer(node.id)}
+                                                                disabled={isCorrect}
+                                                                placeholder="填写"
+                                                            />
+                                                            {!isCorrect && inputs[node.id].length > 0 && (
+                                                                <button 
+                                                                    onClick={() => checkAnswer(node.id)}
+                                                                    className="ml-2 bg-blue-500 text-white w-8 h-8 rounded-full flex items-center justify-center shadow hover:bg-blue-600 transform hover:scale-110 transition-transform"
+                                                                    title="检查答案"
+                                                                >
+                                                                    <i className="fa-solid fa-check"></i>
+                                                                </button>
+                                                            )}
+                                                            {isCorrect && (
+                                                                <i className="fa-solid fa-circle-check text-green-500 text-2xl ml-2 drop-shadow-sm"></i>
+                                                            )}
+                                                        </div>
+                                                    </span>
+                                                );
+                                            }
+                                        })}
+                                    </div>
+                                    
+                                    {showTranslate && (
+                                        <div className="text-sm text-indigo-700 bg-indigo-50 p-3 rounded-lg mb-4 border border-indigo-200">
+                                            <strong>[Translation]:</strong> {para.en}
+                                        </div>
+                                    )}
+
+                                    <div className="text-right">
+                                        <button 
+                                            onClick={() => readParagraph(para)}
+                                            className="bg-teal-400 hover:bg-teal-500 text-white px-4 py-2 rounded-full font-bold shadow-md transition-transform transform hover:-translate-y-1 flex items-center gap-2 inline-flex"
+                                        >
+                                            <i className="fa-solid fa-volume-high"></i> Read 朗读
+                                        </button>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* Progress floating bar */}
+                    <div className="fixed bottom-4 left-1/2 transform -translate-x-1/2 bg-white px-6 py-3 rounded-full shadow-2xl border-2 border-green-400 font-bold text-lg flex gap-6 z-40">
+                        <span className="text-orange-500"><i className="fa-solid fa-star"></i> 成绩：{score} / 6</span>
+                        {isCompleted && (
+                            <button 
+                                onClick={handleComplete}
+                                className="text-blue-500 hover:text-blue-700 underline flex items-center gap-1"
+                            >
+                                <i className="fa-solid fa-square-poll-vertical"></i> 查看报告
+                            </button>
+                        )}
+                    </div>
+
+                    {/* Hint Modal */}
+                    <Modal 
+                        isOpen={showHintModal} 
+                        onClose={() => setShowHintModal(false)} 
+                        title="词语锦囊 (Word Bank)" 
+                        type="default"
+                    >
+                        <p className="text-sm text-gray-500 mb-4 text-center">💡 这里有所有的备选词语，但是顺序被打乱了哦。找找看哪个最合适！</p>
+                        <div className="max-h-96 overflow-y-auto space-y-4 pr-2">
+                            {getShuffledHints().map((item, idx) => (
+                                <div key={idx} className="bg-yellow-50 p-3 rounded-xl border border-yellow-200 shadow-sm">
+                                    <div className="flex items-center justify-between mb-1">
+                                        <span className="text-2xl font-bold text-blue-800 tracking-widest">{item.word}</span>
+                                        <span className="text-gray-500 font-mono bg-white px-2 rounded-full border">{item.pinyin}</span>
+                                    </div>
+                                    <p className="text-sm text-purple-700 font-bold">🇬🇧 {item.en}</p>
+                                    <p className="text-sm text-gray-600 mt-1 italic">例：{item.ex}</p>
+                                </div>
+                            ))}
+                        </div>
+                    </Modal>
+
+                    {/* Feedback/Status Modal */}
+                    <Modal 
+                        isOpen={modalConfig.isOpen} 
+                        onClose={() => setModalConfig({ ...modalConfig, isOpen: false })}
+                        title={modalConfig.title}
+                        type={modalConfig.type}
+                    >
+                        {modalConfig.content}
+                    </Modal>
+
+                    {/* Completed Full Word List Modal Overlay (Only shown inside completion modal if needed, but handled by Hint) */}
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
